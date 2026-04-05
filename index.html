@@ -1,0 +1,776 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>黑曼巴</title>
+  <style>
+    :root {
+      --bg: #eceef2;
+      --panel: #ffffff;
+      --accent: #9a6b1a;
+      --text: #1c1f26;
+      --muted: #5a6270;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-family: "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: radial-gradient(ellipse 120% 80% at 50% -20%, #ffffff 0%, var(--bg) 55%);
+      color: var(--text);
+    }
+
+    h1 {
+      margin: 0 0 0.5rem;
+      font-weight: 600;
+      font-size: 1.5rem;
+      letter-spacing: 0.05em;
+    }
+
+    .hud {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 0.75rem 1.25rem;
+      align-items: center;
+      margin-bottom: 1rem;
+      font-size: 0.95rem;
+      color: var(--muted);
+    }
+
+    .hud strong {
+      color: var(--accent);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .frame {
+      padding: 12px;
+      background: var(--panel);
+      border-radius: 16px;
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.1), 0 0 0 1px rgba(0, 0, 0, 0.06);
+    }
+
+    canvas {
+      display: block;
+      border-radius: 8px;
+      background: #ffffff;
+    }
+
+    .settings {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem 0.75rem;
+      margin-bottom: 0.85rem;
+      padding: 0.5rem 0.75rem;
+      max-width: 420px;
+      font-size: 0.88rem;
+      color: var(--muted);
+      background: var(--panel);
+      border-radius: 12px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
+      border: 1px solid rgba(0, 0, 0, 0.06);
+    }
+
+    .settings label {
+      font-weight: 500;
+      color: var(--text);
+    }
+
+    .settings input[type="range"] {
+      width: 160px;
+      vertical-align: middle;
+      accent-color: var(--accent);
+    }
+
+    .settings .speed-readout {
+      min-width: 4.5em;
+      color: var(--accent);
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .help {
+      margin-top: 1rem;
+      font-size: 0.85rem;
+      color: var(--muted);
+      text-align: center;
+      max-width: 360px;
+      line-height: 1.5;
+    }
+
+    .overlay {
+      position: fixed;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: rgba(255, 255, 255, 0.88);
+      backdrop-filter: blur(8px);
+      z-index: 10;
+    }
+
+    .overlay.visible {
+      display: flex;
+    }
+
+    .card {
+      background: var(--panel);
+      padding: 2rem 2.25rem;
+      border-radius: 16px;
+      text-align: center;
+      max-width: 320px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.12);
+      border: 1px solid rgba(0, 0, 0, 0.08);
+    }
+
+    .card h2 {
+      margin: 0 0 0.5rem;
+      font-size: 1.25rem;
+    }
+
+    .card p {
+      margin: 0 0 1.25rem;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+
+    .card button {
+      appearance: none;
+      border: none;
+      padding: 0.65rem 1.5rem;
+      font-size: 1rem;
+      font-weight: 600;
+      border-radius: 10px;
+      cursor: pointer;
+      background: linear-gradient(180deg, #e8c56a 0%, #a67c2e 100%);
+      color: #1a1206;
+      box-shadow: 0 4px 20px rgba(212, 168, 75, 0.35);
+    }
+
+    .card button:hover {
+      filter: brightness(1.08);
+    }
+
+    .card button:active {
+      transform: scale(0.98);
+    }
+  </style>
+</head>
+<body>
+  <h1>黑曼巴</h1>
+  <div class="hud">
+    <span>关卡 <strong id="level">1</strong> / 5</span>
+    <span>本关 <strong id="levelScore">0</strong> / 100</span>
+    <span>总分 <strong id="score">0</strong></span>
+    <span>最高分 <strong id="best">0</strong></span>
+  </div>
+  <div class="settings">
+    <label for="speedSlider">移动速度</label>
+    <input
+      type="range"
+      id="speedSlider"
+      min="0"
+      max="8"
+      step="1"
+      value="4"
+      aria-valuetext="标准"
+    />
+    <span class="speed-readout" id="speedReadout">标准</span>
+  </div>
+  <div class="frame">
+    <canvas id="game" width="400" height="400" aria-label="黑曼巴游戏画布"></canvas>
+  </div>
+  <p class="help">共 5 关：每关吃到 100 分进入下一关（每块猎物 +10）· 每关随机岩障 · 方向键或 WASD · 空格暂停 · 可随时调速度 · 撞墙、障碍或咬尾失败</p>
+
+  <div class="overlay" id="overlay" role="dialog" aria-labelledby="overlay-title">
+    <div class="card">
+      <h2 id="overlay-title">游戏结束</h2>
+      <p id="overlay-msg">再试一次？</p>
+      <button type="button" id="restart">重新开始</button>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const COLS = 20;
+      const ROWS = 20;
+      const CELL = 20;
+      const BEST_KEY = "snake-best-score";
+      const SPEED_KEY = "snake-speed-index";
+      const SPEED_MS = [200, 170, 145, 125, 110, 95, 80, 65, 50];
+      const SPEED_LABELS = ["极慢", "很慢", "慢", "较慢", "标准", "较快", "快", "很快", "极快"];
+
+      const speedSlider = document.getElementById("speedSlider");
+      const speedReadout = document.getElementById("speedReadout");
+      const MAX_LEVEL = 5;
+      const POINTS_PER_LEVEL = 100;
+      const FOOD_POINTS = 10;
+
+      const canvas = document.getElementById("game");
+      const ctx = canvas.getContext("2d");
+      const scoreEl = document.getElementById("score");
+      const levelEl = document.getElementById("level");
+      const levelScoreEl = document.getElementById("levelScore");
+      const bestEl = document.getElementById("best");
+      const overlay = document.getElementById("overlay");
+      const overlayTitle = document.getElementById("overlay-title");
+      const overlayMsg = document.getElementById("overlay-msg");
+      const restartBtn = document.getElementById("restart");
+
+      let snake;
+      let dir;
+      let nextDir;
+      let food;
+      let score;
+      let level;
+      let levelScore;
+      let obstacles;
+      let paused;
+      let alive;
+      let tickTimer;
+
+      function getSpeedIndex() {
+        const v = parseInt(speedSlider.value, 10);
+        if (!Number.isFinite(v) || v < 0 || v > 8) return 4;
+        return v;
+      }
+
+      function getTickMs() {
+        return SPEED_MS[getSpeedIndex()];
+      }
+
+      function syncSpeedUi() {
+        const i = getSpeedIndex();
+        speedReadout.textContent = SPEED_LABELS[i];
+        speedSlider.setAttribute("aria-valuetext", SPEED_LABELS[i]);
+      }
+
+      function restartTickTimer() {
+        if (tickTimer) {
+          clearInterval(tickTimer);
+          tickTimer = null;
+        }
+        if (alive) {
+          tickTimer = setInterval(tick, getTickMs());
+        }
+      }
+
+      function loadSpeedSetting() {
+        const raw = localStorage.getItem(SPEED_KEY);
+        const n = parseInt(raw, 10);
+        if (Number.isFinite(n) && n >= 0 && n <= 8) {
+          speedSlider.value = String(n);
+        }
+        syncSpeedUi();
+      }
+
+      function cellKey(x, y) {
+        return x + "," + y;
+      }
+
+      function hasObstacle(x, y) {
+        return obstacles.has(cellKey(x, y));
+      }
+
+      function getStartSnakeCells() {
+        const mid = Math.floor(COLS / 2);
+        return [
+          { x: mid, y: mid },
+          { x: mid - 1, y: mid },
+          { x: mid - 2, y: mid },
+        ];
+      }
+
+      function resetSnake() {
+        snake = getStartSnakeCells();
+        dir = { x: 1, y: 0 };
+        nextDir = { ...dir };
+      }
+
+      function generateObstacles(lv) {
+        const mid = Math.floor(COLS / 2);
+        const forbidden = new Set();
+        for (const c of getStartSnakeCells()) {
+          forbidden.add(cellKey(c.x, c.y));
+        }
+        for (let dx = -1; dx <= 1; dx++) {
+          for (let dy = -1; dy <= 1; dy++) {
+            forbidden.add(cellKey(mid + dx, mid + dy));
+          }
+        }
+
+        const target = Math.min(8 + lv * 8, 76);
+        const obs = new Set();
+        let attempts = 0;
+        const maxAttempts = 6000;
+
+        while (obs.size < target && attempts < maxAttempts) {
+          attempts++;
+          if (Math.random() < 0.35 && obs.size + 2 <= target) {
+            const x = 1 + Math.floor(Math.random() * (COLS - 2));
+            const y = 1 + Math.floor(Math.random() * (ROWS - 2));
+            const horiz = Math.random() < 0.5;
+            const len = 2 + Math.floor(Math.random() * 2);
+            for (let i = 0; i < len; i++) {
+              const ox = horiz ? x + i : x;
+              const oy = horiz ? y : y + i;
+              if (ox < 0 || ox >= COLS || oy < 0 || oy >= ROWS) continue;
+              const k = cellKey(ox, oy);
+              if (forbidden.has(k)) continue;
+              obs.add(k);
+            }
+          } else {
+            const x = Math.floor(Math.random() * COLS);
+            const y = Math.floor(Math.random() * ROWS);
+            const k = cellKey(x, y);
+            if (forbidden.has(k)) continue;
+            obs.add(k);
+          }
+        }
+
+        obstacles = obs;
+      }
+
+      function updateHud() {
+        levelEl.textContent = String(level);
+        levelScoreEl.textContent = String(levelScore);
+        scoreEl.textContent = String(score);
+      }
+
+      function loadBest() {
+        const n = parseInt(localStorage.getItem(BEST_KEY), 10);
+        return Number.isFinite(n) ? n : 0;
+      }
+
+      function saveBest(n) {
+        const prev = loadBest();
+        if (n > prev) localStorage.setItem(BEST_KEY, String(n));
+        bestEl.textContent = String(Math.max(n, prev));
+      }
+
+      function randomCell() {
+        return {
+          x: Math.floor(Math.random() * COLS),
+          y: Math.floor(Math.random() * ROWS),
+        };
+      }
+
+      function spawnFood() {
+        let p;
+        let tries = 0;
+        do {
+          p = randomCell();
+          tries++;
+          if (tries > 1000) {
+            gameOver("没有可放置猎物的空地");
+            return;
+          }
+        } while (
+          snake.some((s) => s.x === p.x && s.y === p.y) ||
+          hasObstacle(p.x, p.y)
+        );
+        food = p;
+      }
+
+      function victory() {
+        alive = false;
+        if (tickTimer) clearInterval(tickTimer);
+        tickTimer = null;
+        saveBest(score);
+        food = null;
+        overlayTitle.textContent = "通关";
+        overlayMsg.textContent = "已完成全部 5 关！总分 " + score;
+        overlay.classList.add("visible");
+        draw();
+      }
+
+      function init() {
+        level = 1;
+        levelScore = 0;
+        score = 0;
+        paused = false;
+        alive = true;
+        resetSnake();
+        generateObstacles(level);
+        updateHud();
+        bestEl.textContent = String(loadBest());
+        overlay.classList.remove("visible");
+        overlayTitle.textContent = "游戏结束";
+        if (tickTimer) clearInterval(tickTimer);
+        tickTimer = null;
+        spawnFood();
+        if (!alive) return;
+        tickTimer = setInterval(tick, getTickMs());
+        draw();
+      }
+
+      function opposite(a, b) {
+        return a.x === -b.x && a.y === -b.y;
+      }
+
+      function tick() {
+        if (!alive || paused) return;
+
+        if (!opposite(nextDir, dir)) dir = nextDir;
+
+        const head = snake[0];
+        const nx = head.x + dir.x;
+        const ny = head.y + dir.y;
+
+        if (nx < 0 || nx >= COLS || ny < 0 || ny >= ROWS) {
+          gameOver("撞墙了");
+          return;
+        }
+        if (hasObstacle(nx, ny)) {
+          gameOver("撞到障碍物了");
+          return;
+        }
+        if (snake.some((s) => s.x === nx && s.y === ny)) {
+          gameOver("咬到自己了");
+          return;
+        }
+
+        snake.unshift({ x: nx, y: ny });
+
+        if (nx === food.x && ny === food.y) {
+          score += FOOD_POINTS;
+          levelScore += FOOD_POINTS;
+          updateHud();
+          saveBest(score);
+
+          if (levelScore >= POINTS_PER_LEVEL) {
+            if (level >= MAX_LEVEL) {
+              victory();
+              return;
+            }
+            level += 1;
+            levelScore = 0;
+            generateObstacles(level);
+            resetSnake();
+            updateHud();
+          }
+          spawnFood();
+          if (!alive) return;
+        } else {
+          snake.pop();
+        }
+
+        draw();
+      }
+
+      function gameOver(msg) {
+        alive = false;
+        if (tickTimer) clearInterval(tickTimer);
+        tickTimer = null;
+        saveBest(score);
+        overlayTitle.textContent = "游戏结束";
+        overlayMsg.textContent =
+          msg + " · 关卡 " + level + " · 总分 " + score;
+        overlay.classList.add("visible");
+        draw();
+      }
+
+      function fillRoundRect(px, py, w, h, r, fillStyle) {
+        const rr = Math.min(r, w / 2, h / 2);
+        ctx.beginPath();
+        ctx.moveTo(px + rr, py);
+        ctx.arcTo(px + w, py, px + w, py + h, rr);
+        ctx.arcTo(px + w, py + h, px, py + h, rr);
+        ctx.arcTo(px, py + h, px, py, rr);
+        ctx.arcTo(px, py, px + w, py, rr);
+        ctx.closePath();
+        ctx.fillStyle = fillStyle;
+        ctx.fill();
+      }
+
+      function cellCenter(x, y) {
+        return { cx: x * CELL + CELL / 2, cy: y * CELL + CELL / 2 };
+      }
+
+      function segmentForward(snakeArr, i) {
+        if (i === 0) return { x: dir.x, y: dir.y };
+        const cur = snakeArr[i];
+        const towardHead = snakeArr[i - 1];
+        return { x: towardHead.x - cur.x, y: towardHead.y - cur.y };
+      }
+
+      function drawScales(cx, cy, fw, scale) {
+        ctx.save();
+        ctx.globalAlpha = 0.32;
+        ctx.strokeStyle = "#374151";
+        ctx.lineWidth = 0.6;
+        const rows = 2;
+        for (let r = 0; r < rows; r++) {
+          const oy = (r - 0.5) * 3.5;
+          ctx.beginPath();
+          ctx.arc(cx + fw.x * 2, cy + fw.y * 2 + oy, scale * 0.55, 0.35, Math.PI - 0.35);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      function drawMambaBodySegment(snakeArr, i) {
+        const seg = snakeArr[i];
+        const fw = segmentForward(snakeArr, i);
+        const { cx, cy } = cellCenter(seg.x, seg.y);
+        const isTail = i === snakeArr.length - 1;
+        const pad = isTail ? 4 : 2;
+        const base = CELL - pad * 2;
+        const r = isTail ? base * 0.38 : base * 0.42;
+
+        const gx0 = cx - fw.x * 6 - fw.y * 2;
+        const gy0 = cy - fw.y * 6 + fw.x * 2;
+        const gx1 = cx + fw.x * 6 + fw.y * 2;
+        const gy1 = cy + fw.y * 6 - fw.x * 2;
+        const bodyGrad = ctx.createLinearGradient(gx0, gy0, gx1, gy1);
+        bodyGrad.addColorStop(0, "#4b5563");
+        bodyGrad.addColorStop(0.35, "#2a2f36");
+        bodyGrad.addColorStop(0.7, "#1a1d22");
+        bodyGrad.addColorStop(1, "#0f1114");
+
+        const px = seg.x * CELL + pad;
+        const py = seg.y * CELL + pad;
+        fillRoundRect(px, py, base, base, r, bodyGrad);
+
+        ctx.save();
+        ctx.globalAlpha = 0.35;
+        const sheen = ctx.createLinearGradient(cx - fw.y * 8, cy - fw.x * 8, cx + fw.y * 8, cy + fw.x * 8);
+        sheen.addColorStop(0, "rgba(255,255,255,0)");
+        sheen.addColorStop(0.45, "rgba(255,255,255,0.22)");
+        sheen.addColorStop(1, "rgba(255,255,255,0)");
+        fillRoundRect(px + 0.5, py + 0.5, base - 1, base - 1, r * 0.9, sheen);
+        ctx.restore();
+
+        drawScales(cx, cy, fw, base * 0.5);
+
+        ctx.save();
+        ctx.globalAlpha = 0.55;
+        ctx.strokeStyle = "rgba(0,0,0,0.35)";
+        ctx.lineWidth = 1;
+        const inset = pad + 1.5;
+        const w = CELL - inset * 2;
+        const rr = Math.min(r - 1, w / 2);
+        ctx.beginPath();
+        ctx.moveTo(seg.x * CELL + inset + rr, seg.y * CELL + inset);
+        ctx.arcTo(seg.x * CELL + inset + w, seg.y * CELL + inset, seg.x * CELL + inset + w, seg.y * CELL + inset + w, rr);
+        ctx.arcTo(seg.x * CELL + inset + w, seg.y * CELL + inset + w, seg.x * CELL + inset, seg.y * CELL + inset + w, rr);
+        ctx.arcTo(seg.x * CELL + inset, seg.y * CELL + inset + w, seg.x * CELL + inset, seg.y * CELL + inset, rr);
+        ctx.arcTo(seg.x * CELL + inset, seg.y * CELL + inset, seg.x * CELL + inset + w, seg.y * CELL + inset, rr);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function drawMambaHead(snakeArr) {
+        const head = snakeArr[0];
+        const d = dir;
+        const { cx, cy } = cellCenter(head.x, head.y);
+        const pad = 1.5;
+        const box = CELL - pad * 2;
+
+        const gx0 = cx - d.x * 10;
+        const gy0 = cy - d.y * 10;
+        const gx1 = cx + d.x * 10;
+        const gy1 = cy + d.y * 10;
+        const headGrad = ctx.createLinearGradient(gx0, gy0, gx1, gy1);
+        headGrad.addColorStop(0, "#525a66");
+        headGrad.addColorStop(0.45, "#2c3138");
+        headGrad.addColorStop(1, "#0c0e11");
+
+        ctx.beginPath();
+        if (d.x !== 0) {
+          ctx.ellipse(cx + d.x * 1.5, cy, box * 0.44, box * 0.36, 0, 0, Math.PI * 2);
+        } else {
+          ctx.ellipse(cx, cy + d.y * 1.5, box * 0.36, box * 0.44, 0, 0, Math.PI * 2);
+        }
+        ctx.fillStyle = headGrad;
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.fillStyle = "#12151a";
+        ctx.arc(cx + d.x * 6.5, cy + d.y * 6.5, box * 0.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        const perpX = d.y !== 0 ? 1 : 0;
+        const perpY = d.x !== 0 ? 1 : 0;
+        const eyeIn = 4.2;
+        const eyeSpread = 3.2;
+        const eyes = [
+          [cx + d.x * eyeIn + perpX * -eyeSpread, cy + d.y * eyeIn + perpY * -eyeSpread],
+          [cx + d.x * eyeIn + perpX * eyeSpread, cy + d.y * eyeIn + perpY * eyeSpread],
+        ];
+
+        for (const [ex, ey] of eyes) {
+          ctx.beginPath();
+          ctx.fillStyle = "#9ca3af";
+          ctx.arc(ex, ey, 2.4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.beginPath();
+          ctx.fillStyle = "#050506";
+          ctx.arc(ex + d.x * 0.35, ey + d.y * 0.35, 1.15, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.beginPath();
+          ctx.fillStyle = "rgba(255,255,255,0.5)";
+          ctx.arc(ex - 0.45 + d.x * 0.2, ey - 0.45 + d.y * 0.2, 0.55, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        const tongueBaseX = cx + d.x * 8;
+        const tongueBaseY = cy + d.y * 8;
+        ctx.strokeStyle = "#7f1d1d";
+        ctx.lineWidth = 1.1;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(tongueBaseX, tongueBaseY);
+        ctx.lineTo(cx + d.x * 11.5 + d.y * 2.2, cy + d.y * 11.5 - d.x * 2.2);
+        ctx.moveTo(tongueBaseX, tongueBaseY);
+        ctx.lineTo(cx + d.x * 11.5 - d.y * 2.2, cy + d.y * 11.5 + d.x * 2.2);
+        ctx.stroke();
+      }
+
+      function drawPrey(x, y) {
+        const { cx, cy } = cellCenter(x, y);
+        ctx.beginPath();
+        ctx.fillStyle = "#6d5b4f";
+        ctx.ellipse(cx + 1, cy, 6, 4.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.fillStyle = "#c4a89a";
+        ctx.ellipse(cx - 4, cy - 3, 2.2, 2.6, -0.4, 0, Math.PI * 2);
+        ctx.ellipse(cx - 4, cy + 3, 2.2, 2.6, 0.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#1a1512";
+        ctx.beginPath();
+        ctx.arc(cx + 3, cy - 1.2, 1, 0, Math.PI * 2);
+        ctx.arc(cx + 3, cy + 1.2, 1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#f0c0b0";
+        ctx.beginPath();
+        ctx.arc(cx + 5, cy, 1.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      function drawObstacle(x, y) {
+        const pad = 2;
+        const px = x * CELL + pad;
+        const py = y * CELL + pad;
+        const w = CELL - pad * 2;
+        const r = w * 0.22;
+        const g = ctx.createLinearGradient(px, py, px + w, py + w);
+        g.addColorStop(0, "#6b6358");
+        g.addColorStop(0.5, "#3d3830");
+        g.addColorStop(1, "#1c1a16");
+        fillRoundRect(px, py, w, w, r, g);
+        ctx.save();
+        ctx.strokeStyle = "rgba(0,0,0,0.4)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(px + w * 0.2, py + w * 0.35);
+        ctx.lineTo(px + w * 0.75, py + w * 0.65);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function draw() {
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        ctx.strokeStyle = "rgba(0, 0, 0, 0.08)";
+        ctx.lineWidth = 1;
+        for (let i = 0; i <= COLS; i++) {
+          ctx.beginPath();
+          ctx.moveTo(i * CELL + 0.5, 0);
+          ctx.lineTo(i * CELL + 0.5, canvas.height);
+          ctx.stroke();
+        }
+        for (let j = 0; j <= ROWS; j++) {
+          ctx.beginPath();
+          ctx.moveTo(0, j * CELL + 0.5);
+          ctx.lineTo(canvas.width, j * CELL + 0.5);
+          ctx.stroke();
+        }
+
+        if (obstacles) {
+          for (const k of obstacles) {
+            const [ox, oy] = k.split(",").map(Number);
+            drawObstacle(ox, oy);
+          }
+        }
+
+        if (food) {
+          drawPrey(food.x, food.y);
+        }
+
+        for (let i = snake.length - 1; i >= 1; i--) {
+          drawMambaBodySegment(snake, i);
+        }
+        if (snake.length > 0) {
+          drawMambaHead(snake);
+        }
+
+        if (paused && alive) {
+          ctx.fillStyle = "rgba(255, 255, 255, 0.82)";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.fillStyle = "#1c1f26";
+          ctx.font = "600 18px system-ui, sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText("已暂停 · 空格继续", canvas.width / 2, canvas.height / 2);
+        }
+      }
+
+      const keyToDir = {
+        ArrowUp: { x: 0, y: -1 },
+        ArrowDown: { x: 0, y: 1 },
+        ArrowLeft: { x: -1, y: 0 },
+        ArrowRight: { x: 1, y: 0 },
+        w: { x: 0, y: -1 },
+        W: { x: 0, y: -1 },
+        s: { x: 0, y: 1 },
+        S: { x: 0, y: 1 },
+        a: { x: -1, y: 0 },
+        A: { x: -1, y: 0 },
+        d: { x: 1, y: 0 },
+        D: { x: 1, y: 0 },
+      };
+
+      window.addEventListener("keydown", (e) => {
+        if (e.code === "Space") {
+          e.preventDefault();
+          if (!alive) return;
+          paused = !paused;
+          draw();
+          return;
+        }
+
+        const d = keyToDir[e.key];
+        if (!d) return;
+        e.preventDefault();
+        if (!opposite(d, dir)) nextDir = d;
+      });
+
+      restartBtn.addEventListener("click", () => init());
+
+      speedSlider.addEventListener("input", () => {
+        syncSpeedUi();
+        localStorage.setItem(SPEED_KEY, speedSlider.value);
+        restartTickTimer();
+      });
+
+      loadSpeedSetting();
+      init();
+    })();
+  </script>
+</body>
+</html>
