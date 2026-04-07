@@ -174,6 +174,7 @@
     <span>本关 <strong id="levelScore">0</strong> / 100</span>
     <span>总分 <strong id="score">0</strong></span>
     <span>最高分 <strong id="best">0</strong></span>
+    <span>道具 <strong id="effectLabel">无</strong></span>
   </div>
   <div class="settings">
     <label for="speedSlider">移动速度</label>
@@ -223,6 +224,7 @@
       const levelEl = document.getElementById("level");
       const levelScoreEl = document.getElementById("levelScore");
       const bestEl = document.getElementById("best");
+      const effectLabelEl = document.getElementById("effectLabel");
       const overlay = document.getElementById("overlay");
       const overlayTitle = document.getElementById("overlay-title");
       const overlayMsg = document.getElementById("overlay-msg");
@@ -236,6 +238,8 @@
       let level;
       let levelScore;
       let obstacles;
+      let powerup;
+      let activeEffect;
       let paused;
       let alive;
       let tickTimer;
@@ -247,7 +251,10 @@
       }
 
       function getTickMs() {
-        return SPEED_MS[getSpeedIndex()];
+        let ms = SPEED_MS[getSpeedIndex()];
+        if (activeEffect && activeEffect.type === "slowMove") ms = Math.round(ms * 1.5);
+        if (activeEffect && activeEffect.type === "fastMove") ms = Math.max(35, Math.round(ms * 0.7));
+        return ms;
       }
 
       function syncSpeedUi() {
@@ -346,6 +353,21 @@
         levelEl.textContent = String(level);
         levelScoreEl.textContent = String(levelScore);
         scoreEl.textContent = String(score);
+        if (activeEffect && Date.now() < activeEffect.expiresAt) {
+          const left = Math.max(0, Math.ceil((activeEffect.expiresAt - Date.now()) / 1000));
+          effectLabelEl.textContent = activeEffect.label + " " + left + "s";
+        } else {
+          effectLabelEl.textContent = "无";
+        }
+      }
+
+      function adjustScore(delta, affectLevel) {
+        score = Math.max(0, score + delta);
+        if (affectLevel) {
+          levelScore = Math.max(0, levelScore + delta);
+        }
+        saveBest(score);
+        updateHud();
       }
 
       function loadBest() {
@@ -383,12 +405,68 @@
         food = p;
       }
 
+      function randomPowerupType() {
+        const pool = [
+          { type: "bonus", good: true, label: "加分", durationMs: 0 },
+          { type: "slowMove", good: true, label: "减速", durationMs: 8000 },
+          { type: "ghost", good: true, label: "穿障", durationMs: 7000 },
+          { type: "penalty", good: false, label: "扣分", durationMs: 0 },
+          { type: "fastMove", good: false, label: "加速", durationMs: 8000 },
+          { type: "reverseCtrl", good: false, label: "反向", durationMs: 7000 },
+        ];
+        return pool[Math.floor(Math.random() * pool.length)];
+      }
+
+      function spawnPowerup(chance) {
+        powerup = null;
+        if (Math.random() >= chance) return;
+        let p;
+        let tries = 0;
+        do {
+          p = randomCell();
+          tries++;
+          if (tries > 1000) return;
+        } while (
+          snake.some((s) => s.x === p.x && s.y === p.y) ||
+          hasObstacle(p.x, p.y) ||
+          (food && p.x === food.x && p.y === food.y)
+        );
+        const t = randomPowerupType();
+        powerup = { x: p.x, y: p.y, ...t };
+      }
+
+      function clearExpiredEffect() {
+        if (activeEffect && Date.now() >= activeEffect.expiresAt) {
+          activeEffect = null;
+          restartTickTimer();
+        }
+      }
+
+      function applyPowerup(item) {
+        if (!item) return;
+        if (item.type === "bonus") {
+          adjustScore(20, true);
+        } else if (item.type === "penalty") {
+          adjustScore(-20, true);
+        } else {
+          activeEffect = {
+            type: item.type,
+            label: item.label,
+            expiresAt: Date.now() + item.durationMs,
+          };
+          restartTickTimer();
+        }
+        powerup = null;
+      }
+
       function victory() {
         alive = false;
         if (tickTimer) clearInterval(tickTimer);
         tickTimer = null;
         saveBest(score);
         food = null;
+        powerup = null;
+        activeEffect = null;
         overlayTitle.textContent = "通关";
         overlayMsg.textContent = "已完成全部 5 关！总分 " + score;
         overlay.classList.add("visible");
@@ -401,6 +479,8 @@
         score = 0;
         paused = false;
         alive = true;
+        powerup = null;
+        activeEffect = null;
         resetSnake();
         generateObstacles(level);
         updateHud();
@@ -421,6 +501,8 @@
 
       function tick() {
         if (!alive || paused) return;
+        clearExpiredEffect();
+        updateHud();
 
         if (!opposite(nextDir, dir)) dir = nextDir;
 
@@ -432,7 +514,7 @@
           gameOver("撞墙了");
           return;
         }
-        if (hasObstacle(nx, ny)) {
+        if (hasObstacle(nx, ny) && !(activeEffect && activeEffect.type === "ghost")) {
           gameOver("撞到障碍物了");
           return;
         }
@@ -444,10 +526,7 @@
         snake.unshift({ x: nx, y: ny });
 
         if (nx === food.x && ny === food.y) {
-          score += FOOD_POINTS;
-          levelScore += FOOD_POINTS;
-          updateHud();
-          saveBest(score);
+          adjustScore(FOOD_POINTS, true);
 
           if (levelScore >= POINTS_PER_LEVEL) {
             if (level >= MAX_LEVEL) {
@@ -458,12 +537,20 @@
             levelScore = 0;
             generateObstacles(level);
             resetSnake();
+            activeEffect = null;
+            powerup = null;
+            restartTickTimer();
             updateHud();
           }
           spawnFood();
+          spawnPowerup(0.4);
           if (!alive) return;
         } else {
           snake.pop();
+        }
+
+        if (powerup && nx === powerup.x && ny === powerup.y) {
+          applyPowerup(powerup);
         }
 
         draw();
@@ -474,6 +561,8 @@
         if (tickTimer) clearInterval(tickTimer);
         tickTimer = null;
         saveBest(score);
+        powerup = null;
+        activeEffect = null;
         overlayTitle.textContent = "游戏结束";
         overlayMsg.textContent =
           msg + " · 关卡 " + level + " · 总分 " + score;
@@ -682,6 +771,28 @@
         ctx.restore();
       }
 
+      function drawPowerup(item) {
+        const { cx, cy } = cellCenter(item.x, item.y);
+        const isGood = item.good;
+        ctx.beginPath();
+        ctx.fillStyle = isGood ? "#16a34a" : "#dc2626";
+        ctx.arc(cx, cy, 6.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 2;
+        if (isGood) {
+          ctx.moveTo(cx - 3.2, cy);
+          ctx.lineTo(cx + 3.2, cy);
+          ctx.moveTo(cx, cy - 3.2);
+          ctx.lineTo(cx, cy + 3.2);
+        } else {
+          ctx.moveTo(cx - 3.2, cy);
+          ctx.lineTo(cx + 3.2, cy);
+        }
+        ctx.stroke();
+      }
+
       function draw() {
         ctx.fillStyle = "#ffffff";
         ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -710,6 +821,9 @@
 
         if (food) {
           drawPrey(food.x, food.y);
+        }
+        if (powerup) {
+          drawPowerup(powerup);
         }
 
         for (let i = snake.length - 1; i >= 1; i--) {
@@ -757,7 +871,11 @@
         const d = keyToDir[e.key];
         if (!d) return;
         e.preventDefault();
-        if (!opposite(d, dir)) nextDir = d;
+        const inputDir =
+          activeEffect && activeEffect.type === "reverseCtrl"
+            ? { x: -d.x, y: -d.y }
+            : d;
+        if (!opposite(inputDir, dir)) nextDir = inputDir;
       });
 
       restartBtn.addEventListener("click", () => init());
